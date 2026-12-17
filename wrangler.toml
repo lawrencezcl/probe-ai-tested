@@ -1,0 +1,49 @@
+name = "probe"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Cron Triggers: 站点与流水线调度（Asia/Shanghai 时间的 UTC 偏移）
+[triggers]
+crons = [
+  "7 * * * *",       # Scout 每小时（:07 避开整点 GitHub 限流高峰）
+  "0 * * * *",       # Ops 健康巡检每小时
+  "0 0 * * *",       # Planner 每日 08:00 北京时间 (UTC 0:00)
+  "5 0 * * *",       # 站点重建 08:05
+  "35 0 * * *",      # 日报 08:35
+  "0 1 * * 1"        # 周报 周一 09:00 (UTC 1:00)
+]
+
+[observability]
+enabled = true
+
+# D1 数据库（部署前用 wrangler d1 create 创建并填入 id）
+[[d1_databases]]
+binding = "DB"
+database_name = "probe-db"
+database_id = "REPLACE_WITH_D1_ID"
+
+# R2 对象存储（证据包、发布包、静态资产）
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "probe-assets"
+
+[vars]
+SITE_NAME = "Probe 实测室"
+SITE_URL = "https://probe.example.com"
+TIMEZONE = "Asia/Shanghai"
+MAX_REPOS_PER_DAY = "20"
+MAX_PUBLISH_PER_DAY = "6"
+DAILY_LLM_USD_CAP = "20"
+HUMAN_APPROVAL_MODE = "auto"
+ENABLE_UNOFFICIAL_ADAPTERS = "false"
+VERDICT_PREFIX = "static_review"
+LAB_MODE = "cloud_no_sandbox"
+SCOUT_MIN_STARS = "80"
+SCOUT_MAX_PAGES = "3"
+LINKS = "@website"
+# 本地测试 token（线上用 wrangler secret put ADMIN_TOKEN 覆盖）
+ADMIN_TOKEN = "test-admin-token"
+
+# 秘密变量通过 `wrangler secret put` 注入，不入库:
+# GITHUB_TOKEN, LLM_API_KEY, LLM_BASE_URL, ADMIN_TOKEN, METRICS_WEBHOOK_URL

@@ -98,10 +98,11 @@ async function main() {
     r = await api(`/repo/${owner}/${name}`);
     assert(r.status === 200, `项目页 200 (got ${r.status})`);
     const html = await r.text();
-    assert(html.includes('badge'), '项目页含 verdict 徽章');
+    assert(html.includes('badge') || html.includes('verdict-badge'), '项目页含 verdict 徽章');
     assert(html.includes('sha256:'), '项目页含证据哈希');
-    assert(html.includes('Claims') || html.includes('断言'), '项目页含 claims 表');
+    assert(html.includes('我们喜欢的') && html.includes('我们不喜欢的'), '项目页含喜欢/不喜欢两栏');
     assert(html.toLowerCase().includes('ai'), '项目页含 AI 标识');
+    assert(html.includes('Last reviewed'), '项目页含 Last reviewed 时间锚点');
     // 公开 API 项目数据
     r = await api(`/api/v1/repos/${owner}/${name}`);
     if (r.status !== 200) {

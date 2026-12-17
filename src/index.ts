@@ -12,7 +12,7 @@ import { runFactGate, type FactContext } from './agents/factgate.ts';
 import { publish, backfill, archiveStaleManual } from './agents/publisher.ts';
 import { planDay, generateReport, rebuildCollections } from './agents/analyst.ts';
 import { renderSite } from './site/render.ts';
-import { getLeaderboard, getRepoPageData, getCollectionsData, getSiteStats, getLanguageFacets, getTopicFacets, getCollectionDetail, getDashboard } from './site/queries.ts';
+import { getLeaderboard, getRepoPageData, getCollectionsData, getSiteStats, getLanguageFacets, getTopicFacets, getCollectionDetail, getDashboard, getWeeklyReport } from './site/queries.ts';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -44,23 +44,32 @@ function anonId(cookie: string | undefined): string {
 
 // ---------- 站点页面（site_cache 直出 + 查询参数直渲染） ----------
 app.get('/', async (c) => {
-  const period = (c.req.query('period') as any) ?? 'week';
+  const period = (c.req.query('period') as any) ?? 'day';   // v3 默认今日榜（TrendShift 式）
   const verdict = c.req.query('verdict') ?? 'all';
+  const q = c.req.query('q');
   // 带筛选参数时动态渲染（不缓存），默认页走缓存
-  if (period !== 'week' || verdict !== 'all') {
-    const [lb, stats, langFacets, topicFacets] = await Promise.all([
+  if (period !== 'day' || verdict !== 'all' || q) {
+    let [lb, stats, langFacets, topicFacets] = await Promise.all([
       getLeaderboard(c.env, period, undefined, verdict === 'all' ? undefined : verdict),
       getSiteStats(c.env), getLanguageFacets(c.env), getTopicFacets(c.env),
     ]);
-    return c.html(await renderSite(c.env, 'home', { lb, stats, langFacets, topicFacets, period }));
+    if (q) {
+      const needle = q.toLowerCase();
+      lb = { ...lb, items: lb.items.filter(it => it.full_name.toLowerCase().includes(needle) || it.language.toLowerCase().includes(needle) || (it.description ?? '').toLowerCase().includes(needle)) };
+    }
+    return c.html(await renderSite(c.env, 'home', { lb, stats, langFacets, topicFacets, period, searchQuery: q }));
   }
   return c.html(await cachedPage(c.env, 'home', async () => {
     const [lb, stats, langFacets, topicFacets] = await Promise.all([
-      getLeaderboard(c.env, 'week'), getSiteStats(c.env), getLanguageFacets(c.env), getTopicFacets(c.env),
+      getLeaderboard(c.env, 'day'), getSiteStats(c.env), getLanguageFacets(c.env), getTopicFacets(c.env),
     ]);
-    return renderSite(c.env, 'home', { lb, stats, langFacets, topicFacets, period: 'week' });
+    return renderSite(c.env, 'home', { lb, stats, langFacets, topicFacets, period: 'day' });
   }));
 });
+// 周报页（console.dev 周四节奏）
+app.get('/weekly', async (c) => c.html(await cachedPage(c.env, 'weekly', async () => {
+  return renderSite(c.env, 'weekly', await getWeeklyReport(c.env) as any);
+})));
 app.get('/repo/:owner/:name', async (c) => {
   const key = `repo:${c.req.param('owner')}/${c.req.param('name')}`;
   return c.html(await cachedPage(c.env, key, async () => {
@@ -487,11 +496,13 @@ async function rebuildSite(env: Env): Promise<void> {
   // 静态页
   generated.set('methodology', await renderSite(env, 'methodology', {}));
   generated.set('about', await renderSite(env, 'about', {}));
-  // 首页（榜单 + 统计 + 分类 facets）
+  // 首页（默认今日榜 + 统计 + 分类 facets）
   const [lb, stats, langFacets, topicFacets] = await Promise.all([
-    getLeaderboard(env, 'week'), getSiteStats(env), getLanguageFacets(env), getTopicFacets(env),
+    getLeaderboard(env, 'day'), getSiteStats(env), getLanguageFacets(env), getTopicFacets(env),
   ]);
-  generated.set('home', await renderSite(env, 'home', { lb, stats, langFacets, topicFacets, period: 'week' }));
+  generated.set('home', await renderSite(env, 'home', { lb, stats, langFacets, topicFacets, period: 'day' }));
+  // 周报页
+  generated.set('weekly', await renderSite(env, 'weekly', await getWeeklyReport(env) as any));
   // 分类总览页
   generated.set('collections', await renderSite(env, 'collections', { langFacets, topicFacets }));
   // 项目页（所有 ready/published）

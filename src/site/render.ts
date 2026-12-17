@@ -2,9 +2,9 @@
 import type { Env } from '../types.ts';
 import type { LeaderboardItem, SiteStats, DashboardData } from './queries.ts';
 
-export type SitePage = 'home' | 'repo' | 'collections' | 'collection' | 'methodology' | 'about' | 'admin' | 'rss' | 'feed.json' | 'llms.txt' | 'sitemap';
+export type SitePage = 'home' | 'repo' | 'collections' | 'collection' | 'methodology' | 'about' | 'admin' | 'weekly' | 'rss' | 'feed.json' | 'llms.txt' | 'sitemap';
 
-export interface HomeData { lb: { items: LeaderboardItem[]; total: number }; stats: SiteStats; langFacets: Array<{ language: string; count: number }>; topicFacets: Array<{ topic: string; count: number }>; period: string; }
+export interface HomeData { lb: { items: LeaderboardItem[]; total: number }; stats: SiteStats; langFacets: Array<{ language: string; count: number }>; topicFacets: Array<{ topic: string; count: number }>; period: string; searchQuery?: string; }
 export interface CollectionData { slug: string; title: string; kind: 'language' | 'topic'; items: LeaderboardItem[]; }
 
 export async function renderSite(env: Env, page: SitePage, data: any): Promise<string> {
@@ -18,6 +18,7 @@ export async function renderSite(env: Env, page: SitePage, data: any): Promise<s
     case 'methodology': return renderMethodology(siteName, siteUrl);
     case 'about': return renderAbout(siteName, siteUrl);
     case 'admin': return renderAdmin(siteName, siteUrl, data);
+    case 'weekly': return renderWeekly(siteName, siteUrl, data);
     case 'rss': return renderRss(siteName, siteUrl, data?.items ?? []);
     case 'feed.json': return renderFeedJson(siteName, siteUrl, data?.items ?? []);
     case 'llms.txt': return renderLlmsTxt(siteName, siteUrl, data?.items ?? []);
@@ -103,16 +104,51 @@ h1{font-size:1.5rem;margin:.5rem 0 .8rem}h2{font-size:1.12rem;margin:.3rem 0}
 .btn:hover{border-color:var(--accent)}
 .btn.danger{border-color:rgba(248,113,113,.4);color:var(--bad)}
 .empty{padding:2.5rem 1rem;text-align:center;color:var(--muted)}
+.hero{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;background:linear-gradient(160deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:14px;padding:1.1rem 1.3rem}
+.searchbox{padding:.55rem .9rem;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:.92rem;min-width:220px}
+.searchbox:focus{outline:none;border-color:var(--accent)}
+.tabbar{display:flex;align-items:center;gap:.3rem;flex-wrap:wrap;margin:1rem 0}
+.tab{padding:.35rem 1rem;border-radius:9px 9px 0 0;border:1px solid transparent;color:var(--muted);font-size:.92rem;text-decoration:none}
+.tab.on{color:var(--accent);border-color:var(--line);border-bottom:2px solid var(--accent);background:var(--card)}
+.tab:hover{color:var(--accent);text-decoration:none}
+.rankbox{min-width:44px;display:flex;justify-content:center}
+.rank{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;border-radius:8px;font-weight:800;font-size:.95rem;background:var(--card2);color:var(--muted)}
+.repo-head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap;margin-top:.5rem}
+.avatar{width:46px;height:46px;border-radius:10px;background:linear-gradient(135deg,rgba(56,189,248,.25),rgba(129,140,248,.25));border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.95rem;color:var(--accent);flex-shrink:0}
+.verdict-badge{padding:.45rem 1rem;border-radius:11px;font-weight:700;font-size:1rem;white-space:nowrap}
+.verdict-badge.verified,.verdict-badge.partially_verified{background:rgba(74,222,128,.14);color:var(--ok);border:1px solid rgba(74,222,128,.3)}
+.verdict-badge.build_failed,.verdict-badge.unsafe{background:rgba(248,113,113,.14);color:var(--bad);border:1px solid rgba(248,113,113,.3)}
+.verdict-badge.untestable,.verdict-badge.static_review{background:rgba(251,191,36,.14);color:var(--warn);border:1px solid rgba(251,191,36,.3)}
+.summary-box{background:var(--card2);border-left:3px solid var(--accent);border-radius:0 10px 10px 0;padding:.9rem 1.1rem;font-size:1rem;margin:.8rem 0}
+.ld-grid{display:grid;grid-template-columns:1fr;gap:.75rem;margin:.9rem 0}
+@media(min-width:720px){.ld-grid{grid-template-columns:1fr 1fr}}
+.ld-col{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.15rem}
+.ld-col h2{font-size:.95rem;margin:0 0 .5rem;color:var(--muted);letter-spacing:.02em}
+.ld-col.likes{border-top:3px solid var(--ok)}
+.ld-col.dislikes{border-top:3px solid var(--bad)}
+.ld-col ul{margin:0;padding-left:1.1rem;font-size:.92rem;line-height:1.9}
+.ev-item{border:1px solid var(--line);border-radius:9px;margin:.4rem 0;background:var(--bg)}
+.ev-item summary{display:flex;gap:.8rem;align-items:center;padding:.55rem .9rem;cursor:pointer;list-style:none}
+.ev-item summary::-webkit-details-marker{display:none}
+.ev-item summary .muted{margin-left:auto}
+.ev-body{padding:.6rem .9rem;border-top:1px solid var(--line);font-size:.85rem;color:var(--muted)}
+.cta-row{display:flex;gap:.7rem;flex-wrap:wrap;margin:1.2rem 0 .6rem}
+.ai-note{font-size:.8rem;color:var(--muted);border-top:1px dashed var(--line);padding-top:.8rem;margin-top:1rem}
+.weekly-item{display:flex;align-items:center;gap:1rem;padding:.85rem 1rem;border-bottom:1px solid var(--line)}
+.failed-card{border-left:3px solid var(--bad)}
+.faq-item summary{cursor:pointer}
+nav a[href="/weekly"]{color:var(--accent)}
 </style>
 </head>
 <body>
 <header><div class="wrap">
 <a class="logo" href="/"><span class="dot"></span>🔬 ${esc(siteName)}</a>
 <nav>
-${nav('/', 'home', '榜单')}
+${nav('/', 'home', '今日榜')}
+${nav('/weekly', 'weekly', '周报')}
 ${nav('/collections', 'collections', '分类')}
-${nav('/admin', 'admin', '大屏')}
 ${nav('/methodology', 'methodology', '方法论')}
+${nav('/admin', 'admin', '大屏')}
 ${nav('/about', 'about', '关于')}
 </nav>
 </div></header>
@@ -136,21 +172,33 @@ function esc(s: string): string {
   return String(s ?? '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]!));
 }
 
-// ---------- 首页：排行榜 ----------
+// ---------- 首页：TrendShift 式（日增量 + SVG 奖牌 + 时间窗 tab） ----------
+function medalSvg(rank: number): string {
+  if (rank === 1) return `<svg viewBox="0 0 29 46" width="29" height="46" aria-label="第1名"><defs><linearGradient id="g1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBE48E"/><stop offset=".5" stop-color="#EFC247"/><stop offset="1" stop-color="#C28E26"/></linearGradient></defs><polygon points="25,22 35.4,28 35.4,40 25,46 14.6,40 14.6,28" transform="translate(-11,-6)" fill="url(#g1)" stroke="#A6781A"/><circle cx="14" cy="28" r="10" fill="url(#g1)" stroke="#A6781A"/><text x="14" y="33" text-anchor="middle" font-size="13" font-weight="800" fill="#5A3D05" font-family="Arial">1</text></svg>`;
+  if (rank === 2) return `<svg viewBox="0 0 29 46" width="29" height="46" aria-label="第2名"><defs><linearGradient id="g2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2e8f0"/><stop offset=".5" stop-color="#cbd5e1"/><stop offset="1" stop-color="#94a3b8"/></linearGradient></defs><polygon points="25,22 35.4,28 35.4,40 25,46 14.6,40 14.6,28" transform="translate(-11,-6)" fill="url(#g2)" stroke="#64748b"/><circle cx="14" cy="28" r="10" fill="url(#g2)" stroke="#64748b"/><text x="14" y="33" text-anchor="middle" font-size="13" font-weight="800" fill="#1e293b" font-family="Arial">2</text></svg>`;
+  if (rank === 3) return `<svg viewBox="0 0 29 46" width="29" height="46" aria-label="第3名"><defs><linearGradient id="g3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fdba74"/><stop offset=".5" stop-color="#f59e0b"/><stop offset="1" stop-color="#d97706"/></linearGradient></defs><polygon points="25,22 35.4,28 35.4,40 25,46 14.6,40 14.6,28" transform="translate(-11,-6)" fill="url(#g3)" stroke="#92400e"/><circle cx="14" cy="28" r="10" fill="url(#g3)" stroke="#92400e"/><text x="14" y="33" text-anchor="middle" font-size="13" font-weight="800" fill="#431407" font-family="Arial">3</text></svg>`;
+  return `<span class="rank">${rank}</span>`;
+}
+
 function renderHome(siteName: string, siteUrl: string, d: HomeData): string {
   const items = d.lb.items;
+  const isDay = d.period === 'day';
   const periods: Array<[string, string]> = [['day', '今日'], ['week', '本周'], ['month', '本月'], ['all', '总榜']];
-  const periodChips = periods.map(([k, label]) => `<a class="chip ${d.period === k ? 'on' : ''}" href="/?period=${k}">${label}</a>`).join('');
-  const langChips = (d.langFacets ?? []).slice(0, 14).map(l =>
+  const periodTabs = periods.map(([k, label]) => `<a class="tab ${d.period === k ? 'on' : ''}" href="/?period=${k}">${label}</a>`).join('');
+  const langChips = (d.langFacets ?? []).slice(0, 12).map(l =>
     `<a class="chip" href="/collections/lang:${esc(l.language.toLowerCase())}">${esc(l.language)} <b>${l.count}</b></a>`).join('');
   const topicChips = (d.topicFacets ?? []).slice(0, 16).map(t =>
     `<a class="chip" href="/collections/topic:${esc(t.topic)}">#${esc(t.topic)} <b>${t.count}</b></a>`).join('');
 
+  const today = new Date().toISOString().slice(0, 10);
   const rows = items.map(it => {
     const [owner, name] = it.full_name.split('/');
-    const rankCls = it.rank! <= 3 ? `r${it.rank}` : '';
+    const right = isDay
+      ? `<div class="leader-heat"><div class="h">+${esc(String(it.velocity))}</div><div class="s">今日新增 Star</div></div>`
+      : `<div class="leader-heat"><div class="h">${esc(String(it.heat))}</div><div class="s">热度</div></div>`;
+    const rankEl = isDay ? medalSvg(it.rank!) : (it.rank! <= 3 ? medalSvg(it.rank!) : `<span class="rank">${it.rank}</span>`);
     return `<div class="leader-row">
-<div class="rank ${rankCls}">${it.rank}</div>
+<div class="rankbox">${rankEl}</div>
 <div class="leader-main">
   <div class="leader-title"><a href="/repo/${esc(owner)}/${esc(name)}">${esc(name)}</a>
     <span class="muted" style="font-weight:400;font-size:.82rem">${esc(owner)}</span>
@@ -160,24 +208,33 @@ function renderHome(siteName: string, siteUrl: string, d: HomeData): string {
   <div class="leader-sum">${esc(it.summary_80 || it.description || '')}</div>
   <div class="leader-meta">⭐ ${esc(String(it.stars ?? 0))} · 实测于 ${esc((it.tested_at ?? '').slice(0, 10))}</div>
 </div>
-<div class="leader-heat"><div class="h">${esc(String(it.heat))}</div><div class="s">热度</div></div>
+${right}
 </div>`;
   }).join('');
 
   const empty = items.length === 0 ? `<div class="empty">该周期暂无已实测项目。Scout 每小时抓取新热点，稍后再看。</div>` : '';
 
-  return layout('AI 实测开源项目排行榜', siteName, siteUrl, `
-<h1>🔥 AI 实测排行榜</h1>
-<div class="statgrid">
+  return layout(isDay ? '今日实测榜' : 'AI 实测开源项目排行榜', siteName, siteUrl, `
+<div class="hero">
+  <div>
+    <h1 style="margin:0">AI 每天替你实测 GitHub 上正在起飞的开源项目</h1>
+    <p class="muted" style="margin:.3rem 0 0">每个结论都带可核验的证据链 · 不跑通不标注</p>
+  </div>
+  <form action="/" method="get" style="flex-shrink:0">
+    <input name="q" placeholder="搜索项目 / 语言 / 主题" class="searchbox" value="${esc(String(d.searchQuery ?? ''))}">
+  </form>
+</div>
+
+<div class="statgrid" style="margin-top:1rem">
 <div class="stat"><div class="num">${d.stats.repos_total}</div><div class="label">发现仓库</div></div>
 <div class="stat"><div class="num">${d.stats.published}</div><div class="label">已实测发布</div></div>
 <div class="stat"><div class="num">${d.stats.evidence_total}</div><div class="label">证据包</div></div>
-<div class="stat"><div class="num">${d.stats.languages}</div><div class="label">覆盖语言</div></div>
 <div class="stat"><div class="num">${d.stats.blocked}</div><div class="label">安全拦截</div></div>
 </div>
 
-<div class="filterbar">
-<span class="muted">周期：</span>${periodChips}
+<div class="tabbar">
+${periodTabs}
+<span class="muted" style="margin-left:auto">Today (UTC) · ${today} · 榜单共 ${d.lb.total} 条</span>
 </div>
 
 <div class="card" style="padding:.4rem .4rem 0">
@@ -188,7 +245,10 @@ ${rows}${empty}
 <div class="card"><h2>💻 按语言分类</h2>${langChips || '<span class="muted">暂无</span>'}</div>
 <div class="card"><h2>🏷️ 按主题分类</h2>${topicChips || '<span class="muted">暂无</span>'}</div>
 </div>
-<p class="muted" style="margin-top:1rem">榜单共 ${d.lb.total} 条 · 更新：${esc((d.stats.last_generated ?? '').slice(0, 19).replace('T', ' '))}</p>`, { activeNav: 'home', wide: true });
+<div style="text-align:center;margin-top:1.4rem">
+<a class="btn" href="/weekly">📬 查看本周实测周报</a>
+<a class="btn" href="/methodology" style="margin-left:.5rem">我们怎么实测的？</a>
+</div>`, { activeNav: 'home', wide: true });
 }
 
 // ---------- 分类总览 ----------
@@ -292,49 +352,74 @@ function renderAdmin(siteName: string, siteUrl: string, d: DashboardData): strin
 </div>`, { activeNav: 'admin', wide: true });
 }
 
-// ---------- 项目页 ----------
+// ---------- 项目页：console.dev 式（喜欢/不喜欢 + 证据展开 + Last reviewed） ----------
 function renderRepo(siteName: string, siteUrl: string, data: any): string {
   const d = data;
-  const evList = (d.evidence ?? []).map((e: any) => `<li><code>${esc(e.kind)}</code> <span class="muted">sha256:${esc(e.sha256.slice(0, 16))}…</span></li>`).join('');
-  const claimsRows = (d.claims ?? []).map((c: any) => `<tr><td>${esc(c.text)}</td><td><code>${esc(c.field)}</code></td><td>${c.source === 'evidence' ? '证据' : '仓库元数据'}</td></tr>`).join('');
-  const onlineRows = (d.online_checks ?? []).map((o: any) => `<tr><td>${esc(o.name)}</td><td>${o.status === 'pass' ? '✅' : o.status === 'fail' ? '❌' : '⏭️'} ${esc(o.detail ?? '')}</td></tr>`).join('');
-  const faq = (d.faq ?? []).map((f: any) => `<div class="card"><h2>${esc(f.q)}</h2><p>${esc(f.a)}</p></div>`).join('');
+  const [owner, name] = String(d.repo.full_name).split('/');
+  const likes = (d.like_dislike?.likes ?? []) as string[];
+  const dislikes = (d.like_dislike?.dislikes ?? []) as string[];
+  const likeItems = likes.map(l => `<li>${esc(l)}</li>`).join('');
+  const dislikeItems = dislikes.map(l => `<li>${esc(l)}</li>`).join('');
+  const evidenceRows = (d.evidence ?? []).map((e: any, i: number) => `
+<details class="ev-item"><summary><code>${esc(e.kind)}</code><span class="muted" style="font-family:ui-monospace,monospace">sha256:${esc(e.sha256.slice(0, 16))}…</span><span class="muted">点击展开</span></summary>
+<div class="ev-body" data-ev-uri="${esc(e.uri)}">证据已存档（AI 生成的扫描与验证记录），完整哈希：<code>${esc(e.sha256)}</code></div>
+</details>`).join('');
+  const faq = (d.faq ?? []).map((f: any) => `<details class="card faq-item"><summary><b>${esc(f.q)}</b></summary><p style="margin:.5rem 0 0">${esc(f.a)}</p></details>`).join('');
   const schema = `<script type="application/ld+json">${JSON.stringify({
     '@context': 'https://schema.org', '@type': 'TechArticle', headline: d.titles_site, datePublished: d.tested_at,
     author: { '@type': 'Organization', name: siteName }, about: d.repo?.full_name,
   })}</script>`;
+  const avatar = String(name).slice(0, 2).toLowerCase();
   return layout(d.titles_site ?? d.repo?.full_name, siteName, siteUrl, `
 <article>
-<div style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin-top:.5rem">
-<h1 style="margin:0">${esc(d.repo.full_name)}</h1>
-<span class="badge ${esc(d.verdict)}" style="font-size:.95rem">${verdictLabel(d.verdict)}</span>
-<span class="langpill">${esc(d.repo.language)}</span>
+<div class="repo-head">
+<div style="display:flex;align-items:center;gap:.8rem;min-width:0">
+<div class="avatar">${esc(avatar)}</div>
+<div style="min-width:0">
+<h1 style="margin:0;font-size:1.3rem">${esc(name)} <span class="muted" style="font-weight:400;font-size:.95rem">${esc(owner)}</span></h1>
+<p class="muted" style="margin:.15rem 0 0">${esc(d.repo.language)} · ⭐ ${esc(String(d.repo.stars))} Stars · Last reviewed ${esc((d.tested_at ?? '').slice(0, 10))}</p>
 </div>
-<p class="muted">${esc(d.repo.description ?? '')}</p>
-<p style="font-size:1.05rem">${esc(d.summary_80)}</p>
+</div>
+<div class="verdict-badge ${esc(d.verdict)}">${verdictLabel(d.verdict)}</div>
+</div>
+<p class="muted" style="margin:.8rem 0">${esc(d.repo.description ?? '')}</p>
 
-<div class="statgrid">
-<div class="stat"><div class="num">⭐ ${esc(String(d.repo.stars))}</div><div class="label">Stars（实测时）</div></div>
+<div class="summary-box">${esc(d.summary_80)}</div>
+
+<div class="ld-grid">
+<div class="ld-col likes">
+<h2>▲ 我们喜欢的</h2>
+<ul>${likeItems || '<li class="muted">（未发现突出优点）</li>'}</ul>
+</div>
+<div class="ld-col dislikes">
+<h2>▼ 我们不喜欢的</h2>
+<ul>${dislikeItems || '<li class="muted">（未发现明显缺点）</li>'}</ul>
+</div>
+</div>
+
+<div class="statgrid" style="margin-top:1rem">
 <div class="stat"><div class="num">${esc(fmtSec(d.build_seconds))}</div><div class="label">构建耗时</div></div>
 <div class="stat"><div class="num">${esc(String(d.files_scanned))}</div><div class="label">扫描文件</div></div>
+<div class="stat"><div class="num">${esc(String((d.online_checks ?? []).filter((o: any) => o.status === 'pass').length))}/${esc(String((d.online_checks ?? []).length))}</div><div class="label">在线验证通过</div></div>
 <div class="stat"><div class="num">${esc(String((d.evidence ?? []).length))}</div><div class="label">证据包</div></div>
 </div>
 
-${onlineRows ? `<div class="card"><h2>🔍 在线验证</h2><table><tr><th>检查项</th><th>结果</th></tr>${onlineRows}</table></div>` : ''}
-
-<div class="card"><h2>📄 实测报告</h2>
-<pre style="white-space:pre-wrap">${esc(d.article_markdown)}</pre>
+<div class="card">
+<h2>🧾 证据链（全部 SHA-256 存档，可核验）</h2>
+${evidenceRows || '<p class="muted">（untestable 项目无证据包）</p>'}
 </div>
 
-<div class="card"><h2>⚖️ 事实断言 Claims（${(d.claims ?? []).length} 条，全部绑定证据）</h2>
-<table><tr><th>断言</th><th>字段</th><th>来源</th></tr>${claimsRows}</table>
-</div>
-
-<div class="card"><h2>🧾 证据包</h2><ul>${evList || '<li class="muted">（untestable 项目无证据包）</li>'}</ul>
-<p class="muted">最后实测：${esc(String(d.tested_at).slice(0, 19).replace('T', ' '))}</p></div>
+<details class="card"><summary><b>📄 完整实测报告</b></summary>
+<pre style="white-space:pre-wrap;margin:.5rem 0 0">${esc(d.article_markdown)}</pre>
+</details>
 
 ${faq}
-<p><a href="${esc(d.repo.url)}" rel="noopener nofollow" class="btn">前往 GitHub 仓库 ↗</a></p>
+
+<div class="cta-row">
+<a href="${esc(d.repo.url)}" rel="noopener nofollow" class="btn">前往 GitHub 仓库 ↗</a>
+<a href="/collections/lang:${esc(String(d.repo.language).toLowerCase())}" class="btn">查看更多 ${esc(d.repo.language)} 项目</a>
+</div>
+<p class="ai-note">本文由 AI（Probe 流水线）生成于 ${esc((d.tested_at ?? '').slice(0, 10))}，结论绑定证据哈希，实测口径见<a href="/methodology">方法论</a>。对结论有异议？<a href="${esc(d.repo.url)}/issues" rel="noopener nofollow">在仓库提 issue</a>，48 小时内响应。</p>
 </article>
 ${schema}`);
 }
@@ -383,6 +468,54 @@ function renderAbout(siteName: string, siteUrl: string): string {
 <div class="card"><h2>订阅</h2><p><a href="/rss.xml">RSS</a> · <a href="/feed.json">JSON Feed</a></p></div>`);
 }
 
+// ---------- 周报（console.dev 周四节奏） ----------
+function renderWeekly(siteName: string, siteUrl: string, w: any): string {
+  const topItems = (w.top_items ?? []).map((it: any, i: number) => {
+    const [owner, name] = it.full_name.split('/');
+    return `<div class="weekly-item">
+<div class="rankbox">${medalSvg(i + 1)}</div>
+<div class="leader-main">
+  <div class="leader-title"><a href="/repo/${esc(owner)}/${esc(name)}">${esc(name)}</a>
+    <span class="muted" style="font-weight:400;font-size:.82rem">${esc(owner)}</span>
+    <span class="badge ${esc(it.verdict)}">${verdictLabel(it.verdict)}</span>
+  </div>
+  <div class="leader-sum">${esc(it.summary_80 || '')}</div>
+</div>
+<div class="leader-heat"><div class="h">${esc(String(it.heat))}</div><div class="s">热度</div></div>
+</div>`;
+  }).join('');
+  const failed = w.failed_pick ? `
+<div class="card failed-card">
+<h2>✕ 本周失败案例（如实公开）</h2>
+<p style="margin:.3rem 0"><b>${esc(w.failed_pick.full_name)}</b> <span class="badge ${esc(w.failed_pick.verdict)}">${verdictLabel(w.failed_pick.verdict)}</span></p>
+<p class="muted" style="margin:.3rem 0">${esc(w.failed_pick.reason || '仓库不可达或无运行入口，无法完成实测。如实标注，不美化。')}</p>
+</div>` : '';
+  const verdictChips = (w.stats?.verdicts ?? []).map((v: any) => `<span class="chip on">${verdictLabel(v.verdict)} ${v.count}</span>`).join('');
+  return layout(`本周实测周报 ${w.week}`, siteName, siteUrl, `
+<div class="hero">
+<div>
+<h1 style="margin:0">📬 本周实测周报 · ${esc(w.week)}</h1>
+<p class="muted" style="margin:.3rem 0 0">每周四更新 · 本期实测 ${w.stats?.published ?? 0} 个项目，拦截 ${w.stats?.blocked ?? 0} 个可疑仓库</p>
+</div>
+</div>
+
+<div class="statgrid">
+<div class="stat"><div class="num">${w.stats?.new_repos ?? 0}</div><div class="label">本周新发现仓库</div></div>
+<div class="stat"><div class="num">${w.stats?.published ?? 0}</div><div class="label">完成实测</div></div>
+<div class="stat"><div class="num">${w.stats?.blocked ?? 0}</div><div class="label">安全拦截</div></div>
+</div>
+
+<h2>🏆 本周 Top 5 实测</h2>
+<div class="card" style="padding:.4rem .4rem 0">${topItems || '<div class="empty">本周暂无实测产出</div>'}</div>
+${failed}
+<h2 style="margin-top:1.2rem">本周结论分布</h2>
+<div class="card">${verdictChips || '<span class="muted">本周无结论</span>'}</div>
+<div style="text-align:center;margin:1.4rem 0">
+<a class="btn" href="/">查看完整榜单 →</a>
+<a class="btn" href="/rss.xml" style="margin-left:.5rem">订阅 RSS</a>
+</div>`, { activeNav: 'weekly', wide: true });
+}
+
 // ---------- Feeds ----------
 function renderRss(siteName: string, siteUrl: string, items: LeaderboardItem[]): string {
   const entries = items.map(it => `
@@ -423,10 +556,10 @@ ${lines.join('\n')}
 function renderSitemap(siteUrl: string, items: LeaderboardItem[]): string {
   const urls = [
     `<url><loc>${siteUrl}/</loc></url>`,
+    `<url><loc>${siteUrl}/weekly</loc></url>`,
     `<url><loc>${siteUrl}/collections</loc></url>`,
     `<url><loc>${siteUrl}/methodology</loc></url>`,
     `<url><loc>${siteUrl}/about</loc></url>`,
-    `<url><loc>${siteUrl}/admin</loc></url>`,
     ...items.map(it => `<url><loc>${siteUrl}/repo/${it.full_name}</loc><lastmod>${(it.tested_at ?? '').slice(0, 10)}</lastmod></url>`),
   ].join('');
   return `<?xml version="1.0" encoding="UTF-8"?>

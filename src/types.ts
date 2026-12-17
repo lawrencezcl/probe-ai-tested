@@ -1,7 +1,7 @@
 // Probe - 全局类型与领域模型（PRD 2 术语 / 9 状态机 / 11.2 契约）
 export interface Env {
   DB: D1Database;
-  BUCKET: R2Bucket;
+  BUCKET?: R2Bucket;  // R2 启用后可用；未启用时自动降级 D1 blob
   SITE_NAME: string;
   SITE_URL: string;
   TIMEZONE: string;

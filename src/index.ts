@@ -198,6 +198,30 @@ async function scheduled(env: Env, event: ScheduledController) {
   } else if (cron === '0 1 * * 1') {
     await generateReport(env, 'week');
     await rebuildCollections(env);
+  } else {
+    // 临时/未知 cron（线上触发验证用）：增量轮转——每轮只做一段，避免超出 invocation 资源限额
+    // 轮 A：scout + markScored + planner；轮 B：drainQueue(处理2个) + rebuildSite
+    if (await acquireLock(env, 'verify-pipeline', 55_000)) {
+      try {
+        const last = await one<{ value: string }>(env, `SELECT value FROM task_state WHERE key = 'pipeline:phase'`);
+        const phase = last?.value === 'A' ? 'B' : 'A';
+        await run(env, `INSERT INTO task_state (key, value, updated_at) VALUES ('pipeline:phase', ?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, phase, nowIso());
+        if (phase === 'A') {
+          await scoutTick(env);
+          await markScored(env);
+          await planDay(env, Number(env.MAX_REPOS_PER_DAY));
+        } else {
+          const drained = await drainQueue(env);
+          await rebuildSite(env);
+          await run(env, `INSERT INTO task_state (key, value, updated_at) VALUES ('pipeline:last', ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+            JSON.stringify({ phase, drained }), nowIso());
+        }
+      } finally {
+        await releaseLock(env, 'verify-pipeline');
+      }
+    }
   }
 }
 
@@ -322,6 +346,12 @@ export async function runFullPipeline(env: Env, maxItems = 3): Promise<any> {
     await rebuildSite(env);
     out.steps.push({ step: 'site', ok: true });
   } catch (e: any) { out.errors.push(`site: ${e.message}`); }
+  // 持久化执行结果（可观测性：D1 直读）
+  try {
+    await run(env, `INSERT INTO task_state (key, value, updated_at) VALUES ('pipeline:last', ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      JSON.stringify(out).slice(0, 5000), nowIso());
+  } catch { /* ignore */ }
   return out;
 }
 

@@ -28,15 +28,26 @@ export async function sha256(data: string | ArrayBuffer | Uint8Array): Promise<s
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// R2 上传证据/发布包，返回对象 key
+// 对象存储抽象：优先 R2（启用后可用），否则降级 D1 site_cache blob 存储（key/value 够用，证据均为小文本）
 export async function putObject(env: Env, key: string, body: string | Uint8Array, contentType: string): Promise<void> {
-  await env.BUCKET.put(key, body as any, { httpMetadata: { contentType } });
+  if (env.BUCKET) {
+    await env.BUCKET.put(key, body as any, { httpMetadata: { contentType } });
+    return;
+  }
+  const text = typeof body === 'string' ? body : new TextDecoder().decode(body);
+  await run(env, `INSERT INTO site_cache (key, value, content_type, generated_at) VALUES (?, ?, ?, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, content_type = excluded.content_type`,
+    `blob:${key}`, text, contentType);
 }
 
 export async function getObjectText(env: Env, key: string): Promise<string | null> {
-  const obj = await env.BUCKET.get(key);
-  if (!obj) return null;
-  return obj.text();
+  if (env.BUCKET) {
+    const obj = await env.BUCKET.get(key);
+    if (!obj) return null;
+    return obj.text();
+  }
+  const row = await one<{ value: string }>(env, `SELECT value FROM site_cache WHERE key = ?`, `blob:${key}`);
+  return row?.value ?? null;
 }
 
 // 分页遍历

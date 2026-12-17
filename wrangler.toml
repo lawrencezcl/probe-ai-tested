@@ -6,11 +6,11 @@ compatibility_flags = ["nodejs_compat"]
 # Cron Triggers: 站点与流水线调度（Asia/Shanghai 时间的 UTC 偏移）
 [triggers]
 crons = [
-  "7 * * * *",       # Scout 每小时（:07 避开整点 GitHub 限流高峰）
-  "0 * * * *",       # Ops 健康巡检每小时
-  "0 0 * * *",       # Planner 每日 08:00 北京时间 (UTC 0:00)
-  "5 0 * * *",       # 站点重建 08:05
-  "35 0 * * *",      # 日报 08:35
+  "7 * * * *",
+  "0 * * * *",
+  "0 0 * * *",
+  "5 0 * * *",
+  "35 0 * * *",
   "0 1 * * 1"        # 周报 周一 09:00 (UTC 1:00)
 ]
 
@@ -21,16 +21,17 @@ enabled = true
 [[d1_databases]]
 binding = "DB"
 database_name = "probe-db"
-database_id = "REPLACE_WITH_D1_ID"
+database_id = "a03da979-9b6b-437f-b4a0-752203411221"
 
 # R2 对象存储（证据包、发布包、静态资产）
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "probe-assets"
+# R2 需在 Dashboard 启用（10042）；启用后取消注释即可切换
+# [[r2_buckets]]
+# binding = "BUCKET"
+# bucket_name = "probe-assets"
 
 [vars]
 SITE_NAME = "Probe 实测室"
-SITE_URL = "https://probe.example.com"
+SITE_URL = "https://probe.lawrencezcl.workers.dev"
 TIMEZONE = "Asia/Shanghai"
 MAX_REPOS_PER_DAY = "20"
 MAX_PUBLISH_PER_DAY = "6"
@@ -42,8 +43,5 @@ LAB_MODE = "cloud_no_sandbox"
 SCOUT_MIN_STARS = "80"
 SCOUT_MAX_PAGES = "3"
 LINKS = "@website"
-# 本地测试 token（线上用 wrangler secret put ADMIN_TOKEN 覆盖）
-ADMIN_TOKEN = "test-admin-token"
-
 # 秘密变量通过 `wrangler secret put` 注入，不入库:
 # GITHUB_TOKEN, LLM_API_KEY, LLM_BASE_URL, ADMIN_TOKEN, METRICS_WEBHOOK_URL

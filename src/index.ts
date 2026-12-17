@@ -12,7 +12,7 @@ import { runFactGate, type FactContext } from './agents/factgate.ts';
 import { publish, backfill, archiveStaleManual } from './agents/publisher.ts';
 import { planDay, generateReport, rebuildCollections } from './agents/analyst.ts';
 import { renderSite } from './site/render.ts';
-import { getLeaderboard, getRepoPageData, getCollectionsData } from './site/queries.ts';
+import { getLeaderboard, getRepoPageData, getCollectionsData, getSiteStats, getLanguageFacets, getTopicFacets, getCollectionDetail, getDashboard } from './site/queries.ts';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -42,8 +42,25 @@ function anonId(cookie: string | undefined): string {
   return m ? m[1] : 'anon';
 }
 
-// ---------- 站点页面（site_cache 直出） ----------
-app.get('/', async (c) => c.html(await cachedPage(c.env, 'home', () => renderSite(c.env, 'home', {}))));
+// ---------- 站点页面（site_cache 直出 + 查询参数直渲染） ----------
+app.get('/', async (c) => {
+  const period = (c.req.query('period') as any) ?? 'week';
+  const verdict = c.req.query('verdict') ?? 'all';
+  // 带筛选参数时动态渲染（不缓存），默认页走缓存
+  if (period !== 'week' || verdict !== 'all') {
+    const [lb, stats, langFacets, topicFacets] = await Promise.all([
+      getLeaderboard(c.env, period, undefined, verdict === 'all' ? undefined : verdict),
+      getSiteStats(c.env), getLanguageFacets(c.env), getTopicFacets(c.env),
+    ]);
+    return c.html(await renderSite(c.env, 'home', { lb, stats, langFacets, topicFacets, period }));
+  }
+  return c.html(await cachedPage(c.env, 'home', async () => {
+    const [lb, stats, langFacets, topicFacets] = await Promise.all([
+      getLeaderboard(c.env, 'week'), getSiteStats(c.env), getLanguageFacets(c.env), getTopicFacets(c.env),
+    ]);
+    return renderSite(c.env, 'home', { lb, stats, langFacets, topicFacets, period: 'week' });
+  }));
+});
 app.get('/repo/:owner/:name', async (c) => {
   const key = `repo:${c.req.param('owner')}/${c.req.param('name')}`;
   return c.html(await cachedPage(c.env, key, async () => {
@@ -52,8 +69,21 @@ app.get('/repo/:owner/:name', async (c) => {
     return renderSite(c.env, 'repo', data as any);
   }));
 });
-app.get('/collections', async (c) => c.html(await cachedPage(c.env, 'collections', async () => renderSite(c.env, 'collections', await getCollectionsData(c.env) as any))));
-app.get('/collections/:slug', async (c) => c.text('Not found', 404));
+// 分类总览
+app.get('/collections', async (c) => c.html(await cachedPage(c.env, 'collections', async () => {
+  const [langFacets, topicFacets] = await Promise.all([getLanguageFacets(c.env), getTopicFacets(c.env)]);
+  return renderSite(c.env, 'collections', { langFacets, topicFacets });
+})));
+// 分类详情（lang:xxx / topic:xxx）
+app.get('/collections/:slug', async (c) => {
+  const slug = c.req.param('slug');
+  const detail = await getCollectionDetail(c.env, slug);
+  if (!detail) return c.html(notFoundPage(), 404);
+  return c.html(await cachedPage(c.env, `collection:${slug}`, async () => {
+    const d = await getCollectionDetail(c.env, slug);
+    return d ? renderSite(c.env, 'collection', d as any) : notFoundPage();
+  }));
+});
 app.get('/methodology', async (c) => c.html(await cachedPage(c.env, 'methodology', () => renderSite(c.env, 'methodology', {}))));
 app.get('/about', async (c) => c.html(await cachedPage(c.env, 'about', () => renderSite(c.env, 'about', {}))));
 
@@ -128,10 +158,20 @@ app.get('/api/v1/collections/:slug', async (c) => {
   return c.json(item);
 });
 
-// ---------- Admin（FR-12：Bearer ADMIN_TOKEN） ----------
+// ---------- Admin：大屏公开，操作需 Bearer ADMIN_TOKEN（FR-12） ----------
+app.get('/admin', async (c) => {
+  const d = await getDashboard(c.env);
+  return c.html(await renderSite(c.env, 'admin', d));
+});
+
 app.use('/admin/*', async (c, next) => {
+  // /admin 大屏页本身公开；其余 admin 操作需 token
+  if (c.req.path === '/admin') return next();
   const token = c.req.header('authorization')?.replace(/^Bearer\s+/i, '');
-  if (!token || token !== c.env.ADMIN_TOKEN) return c.json({ error: 'unauthorized' }, 401);
+  const queryToken = c.req.query('token');
+  if ((!token || token !== c.env.ADMIN_TOKEN) && (!queryToken || queryToken !== c.env.ADMIN_TOKEN)) {
+    return c.json({ error: 'unauthorized', hint: 'Bearer ADMIN_TOKEN 或 ?token= 参数' }, 401);
+  }
   await next();
 });
 
@@ -187,8 +227,9 @@ async function scheduled(env: Env, event: ScheduledController) {
     if (await acquireLock(env, 'scout', 3500_000)) { await scoutTick(env); await releaseLock(env, 'scout'); }
   } else if (cron === '0 * * * *') {
     await archiveStaleManual(env);
-    // 热点触发：每 30 分钟检查（PRD 6.3）→ 简化为每小时检查高热候选补测
-    await drainQueue(env);
+    // 热点触发：每小时检查高热候选补测，处理完立即重建站点（新内容可见）
+    const drained = await drainQueue(env);
+    if (drained.processed > 0) await rebuildSite(env);
   } else if (cron === '0 0 * * *') {
     if (await acquireLock(env, 'planner', 3600_000)) { await planDay(env, Number(env.MAX_REPOS_PER_DAY)); await releaseLock(env, 'planner'); }
   } else if (cron === '5 0 * * *') {
@@ -442,27 +483,27 @@ async function defaultBranch(env: Env, fullName: string): Promise<string> {
 
 async function rebuildSite(env: Env): Promise<void> {
   // 失败保旧版本（E-12）：先全部生成成功再交换 site_cache
-  const pages: Array<[string, () => Promise<string>]> = [
-    ['home', async () => renderSite(env, 'home', {})],
-    ['methodology', async () => renderSite(env, 'methodology', {})],
-    ['about', async () => renderSite(env, 'about', {})],
-  ];
   const generated = new Map<string, string>();
-  for (const [key, gen] of pages) generated.set(key, await gen());
-  // 首页数据
-  const lb = await getLeaderboard(env, 'week');
-  generated.set('home', await renderSite(env, 'home', lb as any));
+  // 静态页
+  generated.set('methodology', await renderSite(env, 'methodology', {}));
+  generated.set('about', await renderSite(env, 'about', {}));
+  // 首页（榜单 + 统计 + 分类 facets）
+  const [lb, stats, langFacets, topicFacets] = await Promise.all([
+    getLeaderboard(env, 'week'), getSiteStats(env), getLanguageFacets(env), getTopicFacets(env),
+  ]);
+  generated.set('home', await renderSite(env, 'home', { lb, stats, langFacets, topicFacets, period: 'week' }));
+  // 分类总览页
+  generated.set('collections', await renderSite(env, 'collections', { langFacets, topicFacets }));
   // 项目页（所有 ready/published）
   const repos = await all<any>(env, `SELECT DISTINCT r.full_name FROM candidate c JOIN repo r ON r.id = c.repo_id WHERE c.status IN ('ready_to_publish', 'published', 'qa_failed', 'untestable')`);
   for (const r of repos) {
     const data = await getRepoPageData(env, r.full_name);
     if (data) generated.set(`repo:${r.full_name}`, await renderSite(env, 'repo', data as any));
   }
-  // 清单页
-  const cols = await getCollectionsData(env);
-  for (const slug of (cols as any).slugs ?? []) {
-    const d = await getCollectionDetail(env, slug);
-    generated.set(`collection:${slug}`, await renderSite(env, 'collection', d as any));
+  // 分类详情页（每个语言 facet 一个）
+  for (const l of langFacets.slice(0, 20)) {
+    const d = await getCollectionDetail(env, `lang:${l.language.toLowerCase()}`);
+    if (d && d.items.length > 0) generated.set(`collection:lang:${l.language.toLowerCase()}`, await renderSite(env, 'collection', d as any));
   }
   // 交换缓存（全部生成成功才写）
   for (const [key, html] of generated) {
@@ -484,11 +525,6 @@ async function rebuildSite(env: Env): Promise<void> {
   await run(env, `INSERT INTO site_cache (key, value, content_type, generated_at) VALUES ('xml:llms.txt', ?, 'text/plain', ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, generated_at = excluded.generated_at`,
     await renderSite(env, 'llms.txt', lb2 as any), nowIso());
-}
-
-async function getCollectionDetail(env: Env, slug: string): Promise<any> {
-  const items = await all<any>(env, `SELECT ci.rank, c.bundle FROM collection_item ci JOIN content c ON c.id = ci.content_id WHERE ci.slug = ? ORDER BY ci.rank`, slug);
-  return { slug, items: items.map(i => ({ rank: i.rank, bundle: JSON.parse(i.bundle) })) };
 }
 
 function notFoundPage(): string {

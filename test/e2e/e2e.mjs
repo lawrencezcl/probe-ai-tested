@@ -81,10 +81,11 @@ async function main() {
   assert(typeof metrics.queues === 'object', 'admin.metrics.queues 存在');
   console.log('✓ admin 鉴权与指标');
 
-  // 6. 限流（60/min）：第 61 次 429
+  // 6. 限流（60/min）：用独立 IP 打满，验证 429（不影响后续步骤的主 IP）
   let got429 = false;
+  const rlIp = `7.7.${Math.floor(Math.random() * 200)}.1`;
   for (let i = 0; i < 65; i++) {
-    r = await api(`/api/v1/leaderboard`);
+    r = await api(`/api/v1/leaderboard`, { headers: { 'cf-connecting-ip': rlIp } });
     if (r.status === 429) { got429 = true; break; }
   }
   assert(got429, 'API 限流触发 429');
